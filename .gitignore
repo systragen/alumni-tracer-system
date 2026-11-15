@@ -1,0 +1,5 @@
+config.php
+vendor/
+assets/uploads/profiles/*
+!assets/uploads/profiles/.htaccess
+.vscode/

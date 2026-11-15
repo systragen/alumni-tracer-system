@@ -1,0 +1,5 @@
+# Alumni Tracer System: block direct web access to files that should never be downloaded.
+# (PHP itself can still read them. This only stops browsers from fetching them.)
+<FilesMatch "(^config\.php$|^composer\.(json|lock)$|\.(sql|md|log|bak|sh)$)">
+    Require all denied
+</FilesMatch>
