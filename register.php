@@ -40,6 +40,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // rate limited: nothing else to check
     } elseif (in_array('', array_map('strval', $required_check), true)) {
         $error = 'Please fill in all required fields.';
+    } elseif (!preg_match('/^[0-9]{11}$/', $input['student_number'])) {
+        $error = 'Student number must be exactly 11 digits (numbers only).';
     } elseif (email_check_problem($input['email'])) {
         $error = 'Please enter a real email address that can receive mail.';
     } elseif (strlen($input['password']) < 8) {
@@ -379,7 +381,10 @@ select.input-pill {
                 <div class="form-group" style="margin-bottom:0;">
                     <div class="input-wrap">
                         <input class="input-pill" type="text" name="student_number"
-                               placeholder="Student Number"
+                               inputmode="numeric" pattern="[0-9]{11}" minlength="11" maxlength="11"
+                               title="Enter exactly 11 digits, numbers only"
+                               placeholder="Student Number (11 digits)"
+                               oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,11)"
                                value="<?= htmlspecialchars($input['student_number'] ?? '') ?>" required>
                         <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
                     </div>

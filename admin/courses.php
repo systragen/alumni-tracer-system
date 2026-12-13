@@ -49,18 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($action === 'delete') {
-            $id = (int)($_POST['course_id'] ?? 0);
-            $row = $pdo->prepare("SELECT code,name,department,is_active FROM courses WHERE id=?");
-            $row->execute([$id]); $row = $row->fetch(PDO::FETCH_ASSOC);
-            if (!$row) $flash('Course not found.', 'error');
-            $used = $pdo->prepare("SELECT (SELECT COUNT(*) FROM alumni WHERE course_id=?) + (SELECT COUNT(*) FROM forecast_logs WHERE course_id=?)");
-            $used->execute([$id, $id]);
-            if ((int)$used->fetchColumn() > 0) {
-                $flash('This course has alumni or forecast records, so it cannot be deleted. Set it to Inactive instead.', 'error');
-            }
-            $pdo->prepare("DELETE FROM courses WHERE id=?")->execute([$id]);
-            log_action($pdo, 'courses', $id, 'DELETE', $row, null);
-            $flash("Course {$row['code']} deleted.", 'success');
+            $flash('Deleting courses is disabled.', 'error');
         }
     } catch (PDOException $e) {
         if ($e->getCode() === '23000') {
@@ -147,12 +136,6 @@ require 'includes/header.php';
                         <td>
                             <div style="display:flex;gap:6px;">
                                 <button class="btn-primary btn-sm btn-icon" onclick="editCourse(<?= htmlspecialchars(json_encode($c)) ?>)" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-                                <?php if ((int)$c['alumni_count'] === 0): ?>
-                                <form method="POST" style="display:inline;" onsubmit="return confirm('Delete course <?= htmlspecialchars($c['code'], ENT_QUOTES) ?>? This cannot be undone.');">
-                                    <input type="hidden" name="csrf" value="<?= $csrf ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="course_id" value="<?= (int)$c['id'] ?>">
-                                    <button type="submit" class="btn-danger btn-sm btn-icon" title="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
-                                </form>
-                                <?php endif; ?>
                             </div>
                         </td>
                     </tr>

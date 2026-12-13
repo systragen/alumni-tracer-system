@@ -99,21 +99,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$pw_ok) {
                 $msg = 'To change your email, please enter your current password.'; $msg_type = 'error';
             } else {
-            $chk = $pdo->prepare("SELECT (SELECT COUNT(*) FROM alumni WHERE email=? AND id!=?) + (SELECT COUNT(*) FROM users WHERE email=? AND (alumni_id IS NULL OR alumni_id!=?))");
-            $chk->execute([$email, $alumni_id, $email, $alumni_id]);
-            if ($chk->fetchColumn() > 0) {
-                $msg = 'Email is already in use by another account.'; $msg_type = 'error';
-            } else {
-                $pdo->prepare("UPDATE alumni SET first_name=?, middle_name=?, last_name=?, email=? WHERE id=?")
-                    ->execute([$first_name, $middle_name, $last_name, $email, $alumni_id]);
-                $pdo->prepare("UPDATE users SET email=? WHERE alumni_id=?")
-                    ->execute([$email, $alumni_id]);
-                $_SESSION['full_name'] = trim($first_name . ' ' . ($middle_name ? $middle_name . ' ' : '') . $last_name);
-                $_SESSION['email']     = $email;
-                log_action($pdo, 'alumni', (int)$alumni_id, 'UPDATE', null,
-                    ['first_name'=>$first_name,'middle_name'=>$middle_name,'last_name'=>$last_name,'email'=>$email]);
-                $msg = 'Profile updated successfully!'; $msg_type = 'success';
-            }
+                $chk = $pdo->prepare("SELECT (SELECT COUNT(*) FROM alumni WHERE email=? AND id!=?) + (SELECT COUNT(*) FROM users WHERE email=? AND (alumni_id IS NULL OR alumni_id!=?))");
+                $chk->execute([$email, $alumni_id, $email, $alumni_id]);
+                if ($chk->fetchColumn() > 0) {
+                    $msg = 'Email is already in use by another account.'; $msg_type = 'error';
+                } else {
+                    try {
+                        $pdo->beginTransaction();
+                        $pdo->prepare("UPDATE alumni SET first_name=?, middle_name=?, last_name=?, email=? WHERE id=?")
+                            ->execute([$first_name, $middle_name, $last_name, $email, $alumni_id]);
+
+                        $user_update = $pdo->prepare("UPDATE users SET email=? WHERE id=? AND alumni_id=?");
+                        $user_update->execute([$email, $_SESSION['user_id'], $alumni_id]);
+                        if ($email_changed && $user_update->rowCount() !== 1) {
+                            throw new RuntimeException('The linked login account email was not updated.');
+                        }
+
+                        log_action($pdo, 'alumni', (int)$alumni_id, 'UPDATE', null,
+                            ['first_name'=>$first_name,'middle_name'=>$middle_name,'last_name'=>$last_name,'email'=>$email]);
+                        $pdo->commit();
+
+                        $_SESSION['full_name'] = trim($first_name . ' ' . ($middle_name ? $middle_name . ' ' : '') . $last_name);
+                        $_SESSION['email']     = $email;
+                        $msg = 'Profile updated successfully!'; $msg_type = 'success';
+                    } catch (Throwable $e) {
+                        if ($pdo->inTransaction()) {
+                            $pdo->rollBack();
+                        }
+                        error_log('Alumni profile update failed: ' . $e->getMessage());
+                        $msg = 'Could not update your profile. Please try again.';
+                        $msg_type = 'error';
+                    }
+                }
             }
         }
     }

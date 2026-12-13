@@ -33,12 +33,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $msg = 'Employment record added!'; $msg_type = 'success';
     }
     if ($action === 'delete') {
-        $gone = $pdo->prepare("SELECT alumni_id, company_name, job_title FROM employment WHERE id=?");
-        $gone->execute([(int)$_POST['emp_id']]);
-        $gone = $gone->fetch(PDO::FETCH_ASSOC) ?: null;
-        $pdo->prepare("DELETE FROM employment WHERE id=?")->execute([(int)$_POST['emp_id']]);
-        log_action($pdo, 'employment', (int)$_POST['emp_id'], 'DELETE', $gone, null);
-        $msg = 'Record deleted.'; $msg_type = 'success';
+        $msg = 'Deleting employment records is disabled.';
+        $msg_type = 'error';
     }
 }
 
@@ -82,7 +78,25 @@ $records = $pdo->prepare("
 $records->execute($params);
 $emp_list = $records->fetchAll(PDO::FETCH_ASSOC);
 
-$alumni_list = $pdo->query("SELECT id, CONCAT(first_name,' ',last_name) AS full_name, student_number FROM alumni ORDER BY first_name")->fetchAll();
+$alumni_list = $pdo->query("
+    SELECT a.id, CONCAT(a.first_name, ' ', a.last_name) AS full_name,
+           a.student_number, a.batch_year, c.code AS course_code,
+           c.department
+    FROM alumni a
+    JOIN courses c ON c.id = a.course_id
+    ORDER BY CASE WHEN COALESCE(c.department, '') = 'Senior High School' THEN 1 ELSE 0 END,
+             c.code, a.batch_year DESC, a.first_name, a.last_name
+")->fetchAll(PDO::FETCH_ASSOC);
+$alumni_choices = array_map(static function (array $alumni): array {
+    return [
+        'id'             => (int)$alumni['id'],
+        'level'          => ($alumni['department'] ?? '') === 'Senior High School' ? 'shs' : 'college',
+        'course'         => (string)$alumni['course_code'],
+        'batch'          => (string)$alumni['batch_year'],
+        'name'           => (string)$alumni['full_name'],
+        'student_number' => (string)$alumni['student_number'],
+    ];
+}, $alumni_list);
 $employed_count = $pdo->query("SELECT COUNT(*) FROM employment e JOIN alumni a ON a.id=e.alumni_id WHERE e.is_current=1 AND e.employment_type!='unemployed' AND $lvl_sql")->fetchColumn();
 $total_records  = $pdo->query("SELECT COUNT(*) FROM employment e JOIN alumni a ON a.id=e.alumni_id WHERE $lvl_sql")->fetchColumn();
 $alumni_total   = (int)$pdo->query("SELECT COUNT(*) FROM alumni a WHERE $lvl_sql")->fetchColumn();
@@ -168,7 +182,37 @@ require 'includes/header.php';
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="add">
             <div class="modal-body">
-                <div class="form-group"><label class="form-label">Alumni *</label><select class="select-field" name="alumni_id" required><option value="">Select Alumni</option><?php foreach ($alumni_list as $a): ?><option value="<?= $a['id'] ?>"><?= htmlspecialchars($a['full_name'].' ('.$a['student_number'].')') ?></option><?php endforeach; ?></select></div>
+                <div class="form-group">
+                    <label class="form-label" for="alumni-level">1. Alumni Level *</label>
+                    <select class="select-field" id="alumni-level" required>
+                        <option value="">Select College or Senior High</option>
+                        <option value="college">College</option>
+                        <option value="shs">Senior High</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="alumni-course">2. Course *</label>
+                    <select class="select-field" id="alumni-course" disabled>
+                        <option value="">Select a level first</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="alumni-batch">3. Batch Year *</label>
+                    <select class="select-field" id="alumni-batch" disabled>
+                        <option value="">Select a course first</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="alumni-search">4. Search Alumni</label>
+                    <input class="input-field" type="search" id="alumni-search"
+                           placeholder="Search by name or student number" autocomplete="off" disabled>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="alumni-select">Alumni *</label>
+                    <select class="select-field" name="alumni_id" id="alumni-select" required disabled>
+                        <option value="">Select a batch first</option>
+                    </select>
+                </div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label">Company Name</label><input class="input-field" type="text" name="company_name"></div>
                     <div class="form-group"><label class="form-label">Job Title</label><input class="input-field" type="text" name="job_title"></div>
@@ -192,6 +236,107 @@ require 'includes/header.php';
 function openModal(id)  { document.getElementById(id).classList.add('show'); }
 function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 document.querySelectorAll('.modal-backdrop').forEach(el => el.addEventListener('click', e => { if(e.target===el) el.classList.remove('show'); }));
+
+var alumniChoices = <?= json_encode($alumni_choices, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+(function() {
+    var levelSelect = document.getElementById('alumni-level');
+    var courseSelect = document.getElementById('alumni-course');
+    var batchSelect = document.getElementById('alumni-batch');
+    var searchInput = document.getElementById('alumni-search');
+    var alumniSelect = document.getElementById('alumni-select');
+    if (!levelSelect || !courseSelect || !batchSelect || !searchInput || !alumniSelect) return;
+
+    Array.from(levelSelect.options).forEach(function(option) {
+        if (option.value) {
+            option.disabled = !alumniChoices.some(function(alumni) { return alumni.level === option.value; });
+        }
+    });
+
+    function resetSelect(select, placeholder) {
+        select.options.length = 0;
+        var option = document.createElement('option');
+        option.value = '';
+        option.textContent = placeholder;
+        select.add(option);
+        select.value = '';
+        select.disabled = true;
+    }
+
+    function fillSelect(select, placeholder, choices) {
+        resetSelect(select, placeholder);
+        choices.forEach(function(choice) {
+            var option = document.createElement('option');
+            option.value = choice.value;
+            option.textContent = choice.label;
+            select.add(option);
+        });
+        select.disabled = choices.length === 0;
+    }
+
+    function updateAlumniOptions() {
+        var query = searchInput.value.trim().toLocaleLowerCase();
+        var matches = alumniChoices.filter(function(alumni) {
+            var matchesGroup = alumni.level === levelSelect.value
+                && alumni.course === courseSelect.value
+                && alumni.batch === batchSelect.value;
+            var searchable = (alumni.name + ' ' + alumni.student_number).toLocaleLowerCase();
+            return matchesGroup && searchable.includes(query);
+        });
+
+        var placeholder = matches.length
+            ? 'Select Alumni'
+            : (query ? 'No alumni match that search' : 'No alumni found for this batch');
+        resetSelect(alumniSelect, placeholder);
+        matches.forEach(function(alumni) {
+            var option = document.createElement('option');
+            option.value = alumni.id;
+            option.textContent = alumni.name + ' (' + alumni.student_number + ')';
+            alumniSelect.add(option);
+        });
+        alumniSelect.disabled = matches.length === 0;
+    }
+
+    levelSelect.addEventListener('change', function() {
+        resetSelect(courseSelect, 'Select a level first');
+        resetSelect(batchSelect, 'Select a course first');
+        resetSelect(alumniSelect, 'Select a batch first');
+        searchInput.value = '';
+        searchInput.disabled = true;
+
+        var courses = Array.from(new Set(alumniChoices
+            .filter(function(alumni) { return alumni.level === levelSelect.value; })
+            .map(function(alumni) { return alumni.course; })))
+            .sort(function(a, b) { return a.localeCompare(b); });
+        fillSelect(courseSelect, courses.length ? 'Select Course' : 'No courses available', courses.map(function(course) {
+            return { value: course, label: course };
+        }));
+    });
+
+    courseSelect.addEventListener('change', function() {
+        resetSelect(batchSelect, 'Select a course first');
+        resetSelect(alumniSelect, 'Select a batch first');
+        searchInput.value = '';
+        searchInput.disabled = true;
+
+        var batches = Array.from(new Set(alumniChoices
+            .filter(function(alumni) {
+                return alumni.level === levelSelect.value && alumni.course === courseSelect.value;
+            })
+            .map(function(alumni) { return alumni.batch; })))
+            .sort(function(a, b) { return Number(b) - Number(a); });
+        fillSelect(batchSelect, batches.length ? 'Select Batch Year' : 'No batches available', batches.map(function(batch) {
+            return { value: batch, label: batch };
+        }));
+    });
+
+    batchSelect.addEventListener('change', function() {
+        searchInput.value = '';
+        searchInput.disabled = !batchSelect.value;
+        updateAlumniOptions();
+    });
+
+    searchInput.addEventListener('input', updateAlumniOptions);
+})();
 </script>
 <?php $foot_extra = ob_get_clean();
 require 'includes/footer.php';

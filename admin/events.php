@@ -160,14 +160,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'delete') {
-        $id = (int)($_POST['event_id'] ?? 0);
-        $gone = $pdo->prepare("SELECT name, event_date, status FROM events WHERE id=?");
-        $gone->execute([$id]);
-        $gone = $gone->fetch(PDO::FETCH_ASSOC) ?: null;
-        $pdo->prepare("DELETE FROM events WHERE id=?")->execute([$id]);
-        log_action($pdo, 'events', $id, 'DELETE', $gone, null);
-        $msg = 'Event deleted.';
-        $msg_type = 'success';
+        $msg = 'Deleting events is disabled.';
+        $msg_type = 'error';
     }
 
     if ($action === 'send_invites') {
@@ -472,14 +466,6 @@ require 'includes/header.php';
                                 <button class="btn-primary btn-sm btn-icon" onclick='openEdit(<?= json_encode($ev) ?>)' title="Edit">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                 </button>
-                                <form method="POST" onsubmit="return confirm('Delete this event? All invitations and attendance records will also be deleted.');" style="display:inline;">
-            <?= csrf_field() ?>
-                                    <input type="hidden" name="action" value="delete">
-                                    <input type="hidden" name="event_id" value="<?= $ev['id'] ?>">
-                                    <button type="submit" class="btn-danger btn-sm btn-icon" title="Delete">
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-                                    </button>
-                                </form>
                             </div>
                         </td>
                     </tr>
@@ -716,7 +702,7 @@ function drawDeviceQr(){
     QRCode.toCanvas(cv,url,{width:180,margin:1,color:{dark:'#1e1b6e',light:'#ffffff'}},function(err){if(err){msg.textContent='Could not draw the QR code.';}else{msg.textContent='';}});
 }
 async function revokeDevices(){
-    if(!confirm('Switch off every device link? Other devices will stop working until you show a new QR.'))return;
+    if(!await window.showAdminConfirmation({title:'Switch off device links?',message:'Other devices will stop working until you show a new QR.',ok:'Switch off',type:'danger'}))return;
     const msg=document.getElementById('dev-msg');
     try{
         const fd=new FormData();fd.append('action','revoke');fd.append('csrf',CSRF);

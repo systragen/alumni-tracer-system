@@ -122,7 +122,9 @@ ob_start(); ?>
 
 .qr-info p  { font-size: 12px; color: var(--text-light); margin-top: 3px; }
 
-.qr-actions { display: flex; gap: 8px; width: 100%; }
+.qr-actions { display: flex; gap: 8px; width: 100%; justify-content: center; }
+
+.qr-actions button:disabled { opacity: .55; cursor: not-allowed; }
 
 .empty-state {
     text-align: center; padding: 36px 20px; color: var(--text-light);
@@ -273,7 +275,9 @@ require 'includes/header.php';
                         <span class="chip chip-green">Active</span>
                         <span class="chip chip-blue"><?= ucfirst($active_token['purpose']) ?></span>
                     </div>
-
+                    <div class="qr-actions">
+                        <button type="button" class="btn-primary btn-sm" id="download-main-qr" disabled>Download QR Code</button>
+                    </div>
                 </div>
                 <?php else: ?>
                 <div class="empty-state">
@@ -415,6 +419,7 @@ const qrData = <?= json_encode($active_token['token']) ?>;
     var canvas   = document.getElementById('main-qr');
     var fallback = document.getElementById('qr-fallback-main');
     var errorMsg = document.getElementById('qr-error-main');
+    var downloadButton = document.getElementById('download-main-qr');
     if (!canvas) return;
 
     function showFallback() {
@@ -439,9 +444,21 @@ const qrData = <?= json_encode($active_token['token']) ?>;
             if (err) {
                 console.error('QR error:', err);
                 showFallback();
+                return;
             }
+            if (downloadButton) downloadButton.disabled = false;
         }
     );
+
+    if (downloadButton) {
+        downloadButton.addEventListener('click', function() {
+            if (!canvas.width || !canvas.height) return;
+            var link = document.createElement('a');
+            link.download = 'alumni-qr-code.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        });
+    }
 })();
 
 <?php endif; ?>

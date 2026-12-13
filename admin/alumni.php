@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'email'          => trim($_POST['email'] ?? ''),
             'course_id'      => (int)($_POST['course_id'] ?? 0),
             'batch_year'     => (int)($_POST['batch_year'] ?? 0),
-            'status'         => in_array($_POST['status'] ?? '', ['active','inactive','deceased'], true)
+            'status'         => in_array($_POST['status'] ?? '', ['active','inactive'], true)
                                  ? $_POST['status'] : 'active',
         ];
 
@@ -124,14 +124,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // ── DELETE ───────────────────────────────────────────────
     if ($action === 'delete') {
-        $id = (int)$_POST['alumni_id'];
-        $gone = $pdo->prepare("SELECT student_number, first_name, last_name, email FROM alumni WHERE id=?");
-        $gone->execute([$id]);
-        $gone = $gone->fetch(PDO::FETCH_ASSOC) ?: [];
-        $pdo->prepare("DELETE FROM alumni WHERE id=?")->execute([$id]);
-        log_action($pdo, 'alumni', $id, 'DELETE', $gone ?: null, null);
-        $msg = 'Alumni record deleted.';
-        $msg_type = 'success';
+        $msg = 'Deleting alumni records is disabled.';
+        $msg_type = 'error';
     }
 
     // ── APPROVE PENDING REGISTRATION ──────────────────────────
@@ -172,12 +166,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // ── REJECT PENDING REGISTRATION ───────────────────────────
     if ($action === 'reject') {
         $id = (int)($_POST['alumni_id'] ?? 0);
-        $pdo->prepare("UPDATE alumni SET status = 'rejected' WHERE id = ? AND status = 'pending'")->execute([$id]);
+        try {
+            $pdo->beginTransaction();
+            $pending = $pdo->prepare("SELECT student_number, first_name, last_name, email FROM alumni WHERE id = ? AND status = 'pending' FOR UPDATE");
+            $pending->execute([$id]);
+            $pending = $pending->fetch(PDO::FETCH_ASSOC);
 
-        log_action($pdo, 'alumni', (int)$id, 'UPDATE', null, ['status' => 'rejected']);
+            if (!$pending) {
+                $pdo->rollBack();
+                $msg = 'That registration is no longer pending.';
+                $msg_type = 'error';
+            } else {
+                $pdo->prepare("DELETE FROM users WHERE alumni_id = ?")->execute([$id]);
+                $delete = $pdo->prepare("DELETE FROM alumni WHERE id = ? AND status = 'pending'");
+                $delete->execute([$id]);
+                if ($delete->rowCount() !== 1) {
+                    throw new RuntimeException('Pending alumni registration was not deleted.');
+                }
+                $pdo->commit();
 
-        $msg = 'Registration rejected.';
-        $msg_type = 'success';
+                log_action($pdo, 'alumni', $id, 'DELETE', $pending, ['note' => 'registration rejected and deleted']);
+                $msg = 'Registration rejected and deleted.';
+                $msg_type = 'success';
+            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Reject alumni registration: ' . $e->getMessage());
+            $msg = 'Unable to reject the registration. No changes were made.';
+            $msg_type = 'error';
+        }
     }
 
     // ── UPLOAD CSV: step 1 (upload → confirm mapping) and step 2 (confirmed → import) ──
@@ -524,7 +543,7 @@ if ($filter_level === 'shs')     { $where[] = "a.course_id IN (SELECT id FROM co
 if ($filter_level === 'college') { $where[] = "a.course_id NOT IN (SELECT id FROM courses WHERE COALESCE(department,'') = 'Senior High School')"; }
 if ($filter_course) { $where[] = 'a.course_id = ?'; $params[] = $filter_course; }
 if ($filter_batch)  { $where[] = 'a.batch_year = ?'; $params[] = $filter_batch; }
-if ($filter_status && in_array($filter_status, ['pending','active','inactive','rejected','deceased'], true)) {
+if ($filter_status && in_array($filter_status, ['pending','active','inactive'], true)) {
     $where[] = 'a.status = ?';
     $params[] = $filter_status;
 }
@@ -646,8 +665,6 @@ require 'includes/header.php';
                         <option value="pending"  <?= $filter_status==='pending'  ? 'selected' : '' ?>>Pending Approval</option>
                         <option value="active"   <?= $filter_status==='active'   ? 'selected' : '' ?>>Active</option>
                         <option value="inactive" <?= $filter_status==='inactive' ? 'selected' : '' ?>>Inactive</option>
-                        <option value="rejected" <?= $filter_status==='rejected' ? 'selected' : '' ?>>Rejected</option>
-                        <option value="deceased" <?= $filter_status==='deceased' ? 'selected' : '' ?>>Deceased</option>
                     </select>
                     <button type="submit" class="btn-primary btn-sm">Filter</button>
                     <?php if ($search || $filter_level || $filter_course || $filter_batch || $filter_status): ?>
@@ -694,7 +711,6 @@ require 'includes/header.php';
                             $statusChip = match($al['status']) {
                                 'active'   => 'chip-green',
                                 'pending'  => 'chip-amber',
-                                'rejected' => 'chip-red',
                                 default    => 'chip-gray',
                             };
                             ?>
@@ -704,7 +720,7 @@ require 'includes/header.php';
                         <td>
                             <div style="display:flex;gap:6px;">
                                 <?php if ($al['status'] === 'pending'): ?>
-                                <form method="POST" onsubmit="return confirm('Approve this registration? A welcome email with their QR code will be sent.');" style="display:inline;">
+                                <form method="POST" data-title="Approve this registration?" data-confirm="A welcome email will be sent to this alumnus and they can log in right away." data-ok="Approve" data-type="success" style="display:inline;">
             <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="approve">
                                     <input type="hidden" name="alumni_id" value="<?= $al['id'] ?>">
@@ -712,7 +728,7 @@ require 'includes/header.php';
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
                                     </button>
                                 </form>
-                                <form method="POST" onsubmit="return confirm('Reject this registration? They will not be able to log in.');" style="display:inline;">
+                                <form method="POST" data-title="Reject this registration?" data-confirm="This registration will be permanently deleted. The person can register again." data-ok="Reject" data-type="danger" style="display:inline;">
             <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="reject">
                                     <input type="hidden" name="alumni_id" value="<?= $al['id'] ?>">
@@ -720,13 +736,14 @@ require 'includes/header.php';
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                                     </button>
                                 </form>
-                                <?php endif; ?>
+                                <?php else: ?>
                                 <button class="btn-primary btn-sm btn-icon" onclick="openEdit(<?= htmlspecialchars(json_encode($al)) ?>)" title="Edit">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                 </button>
                                 <a href="qr_manager.php?alumni_id=<?= $al['id'] ?>" class="btn-secondary btn-sm btn-icon" title="QR Code">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
                                 </a>
+                                <?php endif; ?>
                             </div>
                         </td>
                     </tr>
@@ -832,7 +849,6 @@ require 'includes/header.php';
                     <select class="select-field" name="status" id="edit-status">
                         <option value="active">Active</option>
                         <option value="inactive">Inactive</option>
-                        <option value="deceased">Deceased</option>
                     </select>
                     <small class="form-help" style="display:block;margin-top:6px;color:var(--text-light);font-size:11px;">
                         Pending and Rejected are set automatically by the registration approval process — use the Approve/Reject buttons on a pending row instead.
@@ -961,6 +977,7 @@ document.querySelectorAll('.modal-backdrop').forEach(el => {
     lvl.addEventListener('change', render);
     render();
 })();
+
 </script>
 <?php $foot_extra = ob_get_clean();
 require 'includes/footer.php';

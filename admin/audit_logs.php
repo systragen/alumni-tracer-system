@@ -42,6 +42,22 @@ $page_title = "Audit Logs";
 $user_role = 'Admin';
 require 'includes/header.php';
 ?>
+<style>
+    .audit-changes-column,
+    .audit-changes-cell { min-width: 260px; }
+    .audit-changes-cell {
+        white-space: normal;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+    }
+    .audit-changes-cell code {
+        display: inline-block;
+        max-width: 100%;
+        white-space: normal;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+    }
+</style>
 <div class="content">
         <div class="card">
             <div class="filter-bar">
@@ -56,8 +72,9 @@ require 'includes/header.php';
             <?php if (empty($log_list)): ?>
             <div class="empty-state"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><p>Walang audit logs.</p></div>
             <?php else: ?>
+            <div class="table-scroll">
             <table class="data-table">
-                <thead><tr><th>Time</th><th>Action</th><th>Table</th><th>Record ID</th><th>Performed By</th><th>IP Address</th><th>Changes</th></tr></thead>
+                <thead><tr><th>Time</th><th>Action</th><th>Table</th><th>Record ID</th><th>Performed By</th><th>IP Address</th><th class="audit-changes-column">Changes</th></tr></thead>
                 <tbody>
                     <?php foreach($log_list as $l): ?>
                     <tr>
@@ -67,7 +84,7 @@ require 'includes/header.php';
                         <td class="text-muted"><?= (int)$l['record_id'] > 0 ? '#'.(int)$l['record_id'] : '—' ?></td>
                         <td><div class="t-name"><?= htmlspecialchars($l['done_by']) ?></div><?php if(!$l['user_id'] && $l['action']==='LOGIN_FAILED'): ?><span style="font-size:10px;color:var(--text-light);">not signed in</span><?php endif; ?><?php if($l['user_role']): ?><span class="chip chip-gray" style="font-size:10px;"><?= ucfirst($l['user_role']) ?></span><?php endif; ?></td>
                         <td class="text-muted" style="font-size:12px;"><?= htmlspecialchars($l['ip_address']??'—') ?></td>
-                        <td style="max-width:320px;">
+                        <td class="audit-changes-cell">
                             <?php $oldH=audit_fields($l['old_value']); $newH=audit_fields($l['new_value']); ?>
                             <?php if($oldH): ?><div style="font-size:10px;font-weight:700;color:#b91c1c;margin-top:2px;">BEFORE</div><?= $oldH ?><?php endif; ?>
                             <?php if($newH): ?><div style="font-size:10px;font-weight:700;color:#15803d;margin-top:2px;"><?= $oldH?'AFTER':'DETAILS' ?></div><?= $newH ?><?php endif; ?>
@@ -77,6 +94,7 @@ require 'includes/header.php';
                     <?php endforeach; ?>
                 </tbody>
             </table>
+            </div>
             <?php if ($total_pages>1): ?>
             <div class="pagination">
                 <span class="page-info"><?= $total_count ?> logs · Page <?= $page ?> of <?= $total_pages ?></span>

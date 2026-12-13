@@ -92,14 +92,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'delete') {
-        $id = (int)($_POST['job_id'] ?? 0);
-        $gone = $pdo->prepare("SELECT title, company FROM job_postings WHERE id=?");
-        $gone->execute([$id]);
-        $gone = $gone->fetch(PDO::FETCH_ASSOC) ?: null;
-        $pdo->prepare("DELETE FROM job_postings WHERE id=?")->execute([$id]);
-        log_action($pdo, 'job_postings', $id, 'DELETE', $gone, null);
-        $msg = 'Job posting deleted.';
-        $msg_type = 'success';
+        $msg = 'Deleting job postings is disabled.';
+        $msg_type = 'error';
     }
 }
 
@@ -194,7 +188,7 @@ require 'includes/header.php';
             <div class="table-scroll"><table class="data-table">
                 <thead>
                     <tr>
-                        <th>Job</th><th>Course</th><th>Location</th><th>Type</th><th>Emailed To</th><th>Posted</th><th>Actions</th>
+                        <th>Job</th><th>Course</th><th>Location</th><th>Type</th><th>Emailed To</th><th>Posted</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -209,16 +203,6 @@ require 'includes/header.php';
                         <td><span class="chip chip-gray"><?= ucwords(str_replace('-', ' ', $job['employment_type'])) ?></span></td>
                         <td><span class="chip chip-green"><?= (int)$job['sent_count'] ?> alumni</span></td>
                         <td class="text-muted"><?= date('M j, Y', strtotime($job['created_at'])) ?></td>
-                        <td>
-                            <form method="POST" onsubmit="return confirm('Delete this job posting? This does not un-send the emails already sent.');" style="display:inline;">
-            <?= csrf_field() ?>
-                                <input type="hidden" name="action" value="delete">
-                                <input type="hidden" name="job_id" value="<?= $job['id'] ?>">
-                                <button type="submit" class="btn-danger btn-sm btn-icon" title="Delete">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-                                </button>
-                            </form>
-                        </td>
                     </tr>
                     <?php endforeach; ?>
                 </tbody>

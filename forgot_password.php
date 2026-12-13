@@ -185,7 +185,7 @@ body {
 .alert-success {
     background: rgba(46,125,50,.12);
     border: 1px solid rgba(46,125,50,.3);
-    color: #1b5e20;
+    color: #1a1a2e;
 }
 
 /* ── Inputs ── */
